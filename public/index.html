@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <title>Our holiday</title>
 <meta name="claude:search" content="A shared holiday app for a group, made for a phone. The drawn cover follows the real time of day at the place. People count down, vote on plans, see who spent what and who owes whom, share packing lists and bookings, see the weather, switch between English and Marathi, find things to do and add them in one tap, open cheap deals with the trip filled in, search all their trips, chat with the others on the trip, bring back a deleted trip, and read a log of who did what. Also a photo hunt and a full-screen story. Bright beach look. Like a group trip planner with a cost splitter. Opens with a made-up sample trip.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0f5f86">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a6a83">
 <meta name="apple-mobile-web-app-title" content="Our holiday">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -15,6 +17,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div id="top"></div>
 <div id="app"><p class="wait">Opening your trips</p></div>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <dialog id="viewer" aria-label="Photo"></dialog>

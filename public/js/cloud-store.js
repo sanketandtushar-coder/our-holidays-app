@@ -121,6 +121,7 @@ export function cloudStore(config, opts = {}) {
     mode: 'cloud',
     onError() {}, onKept() {},
     kept: (tid, fid) => kept.has(ofTrip(tid, fid)),
+    hotels: (s, main, { ask, at }) => ask(s, { at, main, pass: () => auth.currentUser.getIdToken() }),
     async readLang() { return (await getDoc(doc(db, 'prefs', auth.currentUser.uid))).data()?.lang; },
     saveLang(lang) { if (auth.currentUser?.emailVerified) setDoc(doc(db, 'prefs', auth.currentUser.uid), { lang }).catch(e => console.error(e)); },
     start(cb) { tell = cb; onAuthStateChanged(auth, u => cb(who(u))); },

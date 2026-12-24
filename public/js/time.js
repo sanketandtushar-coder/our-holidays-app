@@ -12,3 +12,10 @@ export function clockIn(tz, ms = now()) {
   const d = new Date(ms);
   return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, mins: d.getHours() * 60 + d.getMinutes() };
 }
+
+// With a small child along: is there a quiet hour and a half in the middle of the day? Each plan is taken to last an hour.
+export function gap(times, from = 690, to = 990) {
+  let at = from, best = [0, 0];
+  for (const t of [...times].sort((a, b) => a - b).concat(to)) { const end = Math.min(t, to); if (end - at > best[1] - best[0]) best = [at, end]; if (t < to) at = Math.max(at, t + 60); }
+  return best[1] - best[0] >= 90 ? best : null;
+}

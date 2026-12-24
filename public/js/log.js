@@ -1,6 +1,7 @@
 // The trip's log: what each entry holds, and how it reads. In the online version firestore.rules
 // checks every entry against the change it was saved with.
 import { tr } from './words.js';
+import { readFigure } from './village.js';
 const pick = (o, skip) => Object.fromEntries(Object.entries(o).filter(([k, v]) => !skip.includes(k) && v !== undefined));
 // A plan or cost as the log keeps it: without taps and without the pointer to the log itself.
 export const bare = o => pick(o, ['id', 'votes', 'nos', 'last', 'log', 'sample']);
@@ -48,6 +49,7 @@ export function tell(e, f, back) {
   }
   if (coll === 'chat') { lines.push(tr('Sent {0}', f.when(was.at))); return o.pid !== e.pid ? out('deleted a chat message by {0}', N(o.pid)) : out('deleted a chat message'); }
   if (coll === 'items') {
+    if (readFigure(o.title)) return o.who === e.pid ? out('picked a figure') : out('picked a figure for {0}', N(o.who));
     const t = f.title(o.title);
     if (act === 'add') return out(back ? 'put "{0}" back on the list' : 'added "{0}" to the list', t);
     if (act === 'delete') return out('deleted "{0}" from the list', t);

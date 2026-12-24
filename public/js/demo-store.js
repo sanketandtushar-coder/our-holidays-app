@@ -1,6 +1,7 @@
 // Try-out mode: a made-up trip, kept in this browser only. Same functions as cloud-store.js.
 import { now, setNow } from './time.js';
 import { sample, WHEN } from './sample.js';
+import { sampleHotels } from './hotels.js';
 import { snap, said1, bare, card, touched, details, differs } from './log.js';
 const KEY = 'holiday-app-tryout-6', OLD = 'holiday-app-tryout-5';
 const id = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -44,6 +45,7 @@ export function demoStore() {
     mode: 'demo', kept: () => true,
     start(cb) { cb(ME); },
     when: () => when,
+    hotels: async (s, main) => sampleHotels(s, main, now()), // the try-out asks nobody
     setWhen(v) { when = v; setNow(WHEN[v]); tell(); },
     seen: tid => tid === 'sample' ? now() - 30 * 36e5 : null, // so the try-out has some news to show
     reset() { db = sample(); save(); },

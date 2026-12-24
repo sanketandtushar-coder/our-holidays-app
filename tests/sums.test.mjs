@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { share, balances, settle, sharesOf, spent, ledger } from '../public/js/money.js';
 import { siteLinks, dealLinks, funLinks, airport, flyTo, AIRPORTS } from '../public/js/sites.js';
@@ -109,4 +110,38 @@ test('weather asks for a forecast only when one can exist, sends only a place an
     down = false; asked.length = 0; o = await weather({ place: 'Harihareshwar', start: '2027-06-01', end: '2027-06-04' }, { live: true, keep, now: at('2026-12-23') }); assert.deepEqual([...new Set(asked.map(u => u.hostname))], ['geocoding-api.open-meteo.com', 'archive-api.open-meteo.com']); assert.equal(asked.length, 6); assert.equal(asked[1].searchParams.get('start_date'), '2025-06-01'); assert.equal(o.usual.hi, 31);
     o = await weather(goa, { live: false, keep: { get: () => null, set() {} }, now: at('2027-02-17') }); assert.deepEqual(o.days, {}, 'the try-out asks nobody');
   } finally { globalThis.fetch = real; }
+});
+
+// The village: white words have to stay readable on the sea behind them at any minute of the day.
+const { light, lightAt, motifOf, village, postcard, dayStrip, plot, SPOTS, readFigure, figureWords, figure, SKIN, HAIR, WEAR, COLOR, EXTRA } = await import('../public/js/village.js');
+test('the village follows the clock it is given, and white words can always be read on it', () => {
+  const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0), on = h => 1.05 / (lum(h) + .05);
+  for (let m = 0; m < 1440; m += 5) { const c = lightAt(m, { rise: 420, set: 1120 }); assert.ok(on(c.top) >= 4.5, `top at ${m}: ${c.top} ${on(c.top)}`); assert.ok(on(c.mid) >= 4.5, `behind the words at ${m}: ${c.mid} ${on(c.mid)}`); }
+  const at = Date.parse('2026-12-25T21:00Z'); assert.equal(light('South Goa', at).dark, true); assert.equal(light('South Goa', at, 750).dark, false);
+});
+test('a figure is five small numbers, and nothing else is taken for one', () => {
+  assert.deepEqual(readFigure('Figure 2-3-1-4-0'), [2, 3, 1, 4, 0]); assert.equal(figureWords([2, 3, 1, 4, 0]), 'Figure 2-3-1-4-0');
+  for (const t of ['Figure 9-0-0-0-0', 'Figure 1-2-3', 'Figure 2-3-1-4-0 ', 'figure 2-3-1-4-0', 'Sunscreen', '', null]) assert.equal(readFigure(t), null);
+  for (let a = 0; a < 9; a++) for (const child of [false, true]) { const out = figure([a % SKIN.length, a % HAIR.length, a % WEAR.length, a % COLOR.length, a % EXTRA.length], { child }); assert.doesNotMatch(out, /undefined|NaN/); }
+});
+test('a plan gets a picture that fits its words, in both languages, and a plain one when nothing fits', () => {
+  for (const [title, m] of [['Beach at sunset', 'beach'], ['Veg thali dinner', 'food'], ['Temple in the morning', 'temple'], ['Spice farm and lunch', 'spice'], ['Nap and slow time', 'nap'], ['समुद्रकिनारी सूर्यास्त', 'beach'], ['मंदिर दर्शन', 'temple'], ['Something else', 'dance']]) assert.equal(motifOf({ title }), m, title);
+});
+test('a name or a title can never put code into the drawings', () => {
+  const bad = '"><script>x</script>', who = [{ name: bad, look: [2, 0, 0, 0, 0] }], days = [{ label: bad, plans: [{ title: bad }] }];
+  const c = lightAt(700, { rise: 420, set: 1120 }); for (const out of [village({ people: who, light: c, thumbs: ['data:image/png;base64,AA" onload="x'] }), postcard({ title: bad, when: bad, people: who, days, light: c }), dayStrip([{ title: bad }]), plot([{ title: bad }])]) { assert.doesNotMatch(out, /<script|" onload="/); assert.doesNotMatch(out, /undefined|NaN/); }
+  for (const [x, y] of Object.values(SPOTS)) assert.ok(x > 10 && x < 92 && y > 10 && y < 92);
+});
+test('the quiet hours for a small child: the longest free stretch around midday, or none', async () => {
+  const { gap } = await import('../public/js/time.js');
+  assert.deepEqual(gap([510, 645, 1020]), [705, 990]); assert.deepEqual(gap([510, 570, 645, 1020]), [705, 990]); assert.equal(gap([690, 780, 870, 930]), null); assert.deepEqual(gap([]), [690, 990]); assert.deepEqual(gap([720]), [780, 990]);
+});
+
+test('the styles: one name, one job', () => { // two parts of the app once shared a name, and the second one's layout broke the first
+  const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), seen = {}, twice = []; let depth = 0;
+  for (const m of css.matchAll(/([^{}]*)\{([^{}]*)\}|([^{}]*)\{|\}/g)) {
+    if (m[3] !== undefined) { depth++; continue; } if (m[0] === '}') { depth--; continue; } if (depth) continue;
+    for (const sel of m[1].split(',').map(x => x.trim())) if (/^\.[\w-]+$/.test(sel)) for (const p of m[2].split(';').map(x => x.split(':')[0].trim()).filter(Boolean)) { const k = `${sel} ${p}`; if (seen[k]) twice.push(k); seen[k] = 1; }
+  }
+  assert.deepEqual(twice, []); assert.ok(Object.keys(seen).length > 200);
 });

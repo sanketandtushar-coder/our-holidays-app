@@ -48,7 +48,7 @@ export function sample() {
         { title: 'Kayaking', cat: 'fun', day: '2027-02-19', time: '16:30', place: 'Palolem Beach', note: 'Two boats. Someone stays with Tara.', votes: ['vikram', 'rohan'] },
         { title: 'Dinner with our feet in the sand', cat: 'food', day: '2027-02-19', time: '19:30', place: 'Agonda', note: '', votes: ['you', 'asha', 'vikram', 'meera', 'rohan'] },
         { title: 'Spice plantation tour', cat: 'fun', day: '2027-02-20', time: '10:00', place: '', note: 'Lunch is on the way back.', votes: ['you', 'asha', 'vikram', 'meera'] },
-        { title: 'Big fish thali lunch', cat: 'food', day: '2027-02-21', time: '13:00', place: '', note: '', votes: adults },
+        { title: 'Big veg thali lunch', cat: 'food', day: '2027-02-21', time: '13:00', place: '', note: '', votes: adults },
         { title: 'Sunset boat trip', cat: 'fun', day: '', time: '', place: '', note: 'Who gets seasick?', votes: ['asha', 'rohan'] },
         { title: 'Card games, losers wash up', cat: 'fun', day: '', time: '', place: '', note: '', votes: ['vikram', 'meera', 'rohan'] },
       ].map((p, i) => ({ id: id(), sample: 1, link: '', price: 0, by: 'x', at: real - (i ? 9 : 80) * H + i, ...p })),
@@ -81,12 +81,13 @@ export function sample() {
   db[T].items = [it('Sunscreen', 'pack', 'asha'), it('First aid kit', 'pack', 'you'), it('Mosquito repellent', 'pack', '', false, 29), it('Speaker', 'pack', 'rohan', true), it('Playing cards', 'pack', 'rohan'), it('Beach towels', 'pack', 'meera', false, 28),
     it('Nappies', 'baby', 'asha'), it('Swim nappies', 'baby', '', false, 29), it('Baby food and spoons', 'baby', 'you'), it('Sun hat for the baby', 'baby', 'asha', true), it('Medicines the doctor advised', 'baby', 'asha', false, 28), it('Light blanket', 'baby', 'meera'),
     it('Ask the hotel for a cot', 'do', 'you'), it('Book the airport car', 'do', 'vikram'), it('Tell everyone the meeting time', 'do', '', false, 29)].map((x, i) => ({ ...x, at: x.at + i }));
+  db[T].items.push(...[['asha', '2-3-2-6-5'], ['vikram', '3-1-1-1-1'], ['meera', '1-2-1-3-0'], ['rohan', '2-4-4-4-4'], ['tara', '2-8-3-1-0']].map(([who, n], i) => it('Figure ' + n, 'do', who, true, 40 - i)));
   const book = (kind, title, day, o, h) => ({ id: id(), sample: 1, kind, title, day, time: '', day2: '', time2: '', place: '', code: '', phone: '', link: '', note: '', files: {}, by: 'x', at: real - h * H, ...o });
   db[T].files = { tkt1: TICKET('Train', 'Mumbai to Madgaon', '17 Feb 2027, 11:05 pm', 'SAMPLE7'), tkt2: TICKET('Stay', 'Beach rooms, Palolem', '18 to 22 Feb 2027, 2 rooms', 'TRY-204') };
   const paid = Object.fromEntries(db[T].costs.map(x => [x.title, x])), slip = (title, k, svg) => { db[T].files[k] = svg; paid[title].bills = { [k]: { type: 'image/svg+xml', parts: 1 } }; };
   slip('Kayak deposit', 'bill1', BILL('Sample Kayaks', '21 Dec 2026', [['2 kayaks, deposit', '1,200'], ['4 life jackets', '300']], 'Rs 1,500'));
   slip('Breakfast', 'bill2', BILL('Sample Beach Cafe', '19 Feb 2027', [['5 breakfast plates', '1,250'], ['6 chai', '240'], ['2 fresh juices', '260'], ['Banana for Tara', '90']], 'Rs 1,840'));
-  slip('Dinner at Agonda', 'bill3', BILL('Sample Shack', '19 Feb 2027', [['Fish thali, 3', '1,350'], ['Veg thali, 2', '700'], ['Prawns to share', '1,450'], ['Drinks', '800']], 'Rs 4,300'));
+  slip('Dinner at Agonda', 'bill3', BILL('Sample Shack', '19 Feb 2027', [['Big thali, 3', '1,350'], ['Small thali, 2', '700'], ['Paneer to share', '1,450'], ['Drinks', '800']], 'Rs 4,300'));
   const pic = { name: 'Ticket', type: 'image/svg+xml', parts: 1 };
   db[T].bookings = [book('train', 'Night train to Goa', '2027-02-17', { time: '23:05', day2: '2027-02-18', time2: '09:40', place: 'Mumbai CSMT', code: 'SAMPLE7', note: 'Coach B2. Vikram has the snacks.', files: { tkt1: pic } }, 60),
     book('stay', 'Beach rooms, Palolem', '2027-02-18', { time: '14:00', day2: '2027-02-22', time2: '11:00', place: 'Palolem Beach', code: 'TRY-204', files: { tkt2: pic } }, 50),
@@ -113,7 +114,7 @@ export function sample() {
   const cot = box.costs[2], thali = box.plans[5], jeep = { title: 'Jeep to Dudhsagar Falls', cat: 'fun', day: '2027-02-20', time: '06:00', place: 'Mollem', link: '', price: 9000, note: '', by: 'x', at: real - 20 * H };
   cot.log = note('asha', real - 1.7 * H, 'edit', 'costs', cot.id, { ...snap('costs', cot), amount: 65 }, snap('costs', cot)); log.find(e => e.ref === cot.id).now.amount = 65;
   const kayak = box.costs[3], { bills, ...plainKayak } = snap('costs', kayak); log.find(e => e.ref === kayak.id).now = plainKayak; kayak.log = note('rohan', real - 1.6 * H, 'edit', 'costs', kayak.id, plainKayak, snap('costs', kayak));
-  thali.log = note('meera', real - 1.4 * H, 'edit', 'plans', thali.id, { ...snap('plans', thali), day: '2027-02-20', title: 'Big fish thali dinner', time: '20:00' }, snap('plans', thali)); Object.assign(log.find(e => e.ref === thali.id).now, { day: '2027-02-20', title: 'Big fish thali dinner', time: '20:00' });
+  thali.log = note('meera', real - 1.4 * H, 'edit', 'plans', thali.id, { ...snap('plans', thali), day: '2027-02-20', title: 'Big veg thali dinner', time: '20:00' }, snap('plans', thali)); Object.assign(log.find(e => e.ref === thali.id).now, { day: '2027-02-20', title: 'Big veg thali dinner', time: '20:00' });
   t.log = note('vikram', real - 1.1 * H, 'edit', 'trip', T, { ...details(t), budget: 50000 }, details(t));
   note('rohan', jeep.at, 'add', 'plans', 'jeep', null, jeep); note('vikram', real - .8 * H, 'delete', 'plans', 'jeep', jeep, null);
   return db;

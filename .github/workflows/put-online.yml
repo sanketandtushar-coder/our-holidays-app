@@ -1,0 +1,36 @@
+# Puts the app online whenever something new lands on the "live" branch.
+# It can only replace the app's own files. It cannot read trips, photos or logins, or change who sees what.
+name: Put the app online
+on:
+  push:
+    branches: [live]
+permissions:
+  contents: read
+  id-token: write # proves to Google that this is this repository, so no key is stored anywhere
+concurrency: put-online
+env:
+  PROJECT: our-holidays-ac086
+jobs:
+  put-online:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the sums and the phone copy
+        run: node --test tests/sums.test.mjs tests/update.test.mjs
+      - name: Keep the live app's own settings and give this version a number
+        id: app
+        run: |
+          curl -fsS "https://$PROJECT.web.app/config.js" -o public/config.js
+          node -e '
+            const c = require("fs").readFileSync("public/config.js", "utf8"), id = c.match(/"appId": "1:(\d+):web:/), p = c.match(/"projectId": "([^"]+)"/);
+            if (!id || !p || p[1] !== process.env.PROJECT) { console.error("The live settings do not look right, so nothing was changed."); process.exit(1); }
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, "number=" + id[1] + "\n");'
+          sed -i "s/^const VERSION = .*/const VERSION = '$(date -u +%Y%m%d%H%M%S)';/" public/sw.js
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT }}
+          workload_identity_provider: projects/${{ steps.app.outputs.number }}/locations/global/workloadIdentityPools/app-updates/providers/github
+          service_account: app-updates@${{ env.PROJECT }}.iam.gserviceaccount.com
+      - name: Put it online
+        run: npx --yes firebase-tools@16.0.1 deploy --only hosting --project "$PROJECT" --non-interactive

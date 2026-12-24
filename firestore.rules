@@ -1,0 +1,286 @@
+rules_version = '2';
+// Who may see and change what. These run on Google's servers, so they hold even if someone
+// changes the app in their own browser.
+//   - You must be signed in with an email address you have confirmed.
+//   - A trip, and everything in it, opens only for the email addresses on that trip.
+//   - Everyone on a trip can do everything on it: change it, add and remove people, change someone's login
+//     email, delete any photo, thought or chat message, and delete the trip. Whoever made it can do no more.
+//   - Nobody can take themselves off a trip or change their own login email, so there is always someone who can open it.
+//   - Deleting a trip only puts it away. Anyone who was on it can bring it back. From 30 days on, someone can
+//     clear it for good. Its name and its log stay even then.
+//   - Every add, change and delete is saved together with an entry in the trip's log. A change without
+//     its entry is refused, and so is an entry that doesn't match the change. The entry holds who (their
+//     own login), when (the server's clock), and what it was before and after. Nobody can ever change or
+//     remove an entry.
+//   - The chat shows who wrote what and when, by the server's clock. Nobody can change a message or write one in
+//     someone else's name. Deleting one goes in the log: who, whose and from when, never the words.
+//   - For a booking the entry holds its kind, name and day, and which other parts changed. Never the code,
+//     note, phone, link or ticket. A ticket comes and goes only together with its booking.
+//   - A photo of a bill comes and goes only together with a save of its cost, and the log says so. The log never
+//     holds the photo itself.
+//   - "I'm in" taps and hearts are not in the log. Each shows its own person, and only that person can
+//     add or remove it.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function me() { return request.auth.token.email.lower(); }
+    function trip(id) { return get(/databases/$(db)/documents/trips/$(id)).data; }
+    function tripAfter(id) { return getAfter(/databases/$(db)/documents/trips/$(id)).data; }
+    function entry(id, lid) { return getAfter(/databases/$(db)/documents/trips/$(id)/log/$(lid)).data; }
+    function onTrip(id) { return signedIn() && me() in trip(id).emails; }
+    // while a trip is deleted, nothing in it can be added or changed
+    function open(id) { return onTrip(id) && !('gone' in trip(id)) && !('closing' in trip(id)); }
+    function clearing(id) { return onTrip(id) && 'closing' in trip(id); }
+
+    // the log entry was written in this same save, by this person, about this very thing
+    function says(l, act, coll, ref) {
+      return l.at == request.time && l.by == request.auth.uid && l.act == act && l.coll == coll && l.ref == ref;
+    }
+    // the same apart from taps and the pointer to the log
+    function same(a, b) { return a.diff(b).affectedKeys().hasOnly(['votes', 'nos', 'last', 'log']); }
+
+    function goodTrip(t) {
+      return t.keys().hasOnly(['name', 'place', 'start', 'end', 'owner', 'emails', 'people', 'main', 'other', 'rate', 'budget', 'at', 'log'])
+        && t.name is string && t.name.size() > 0 && t.name.size() <= 80
+        && t.place is string && t.place.size() <= 80
+        && t.start is string && t.start.size() <= 10 && t.end is string && t.end.size() <= 10
+        && t.emails is list && t.emails.size() >= 1 && t.emails.size() <= 40
+        && t.people is map && t.people.size() <= 40
+        && t.rate is number && t.rate > 0;
+    }
+    function details(t) {
+      return { 'name': t.name, 'place': t.place, 'start': t.start, 'end': t.end, 'main': t.main,
+        'other': t.get('other', ''), 'rate': t.rate, 'budget': t.get('budget', 0) };
+    }
+    function goodPerson(p) {
+      return p.keys().hasOnly(['name', 'email', 'child', 'age']) && p.name is string && p.name.size() > 0 && p.name.size() <= 40
+        && p.get('email', '') is string && p.get('email', '').size() <= 120 && p.get('email', '') == p.get('email', '').lower();
+    }
+    function mail(p) { return p == null ? '' : p.get('email', ''); }
+
+    // the language someone reads the app in, so it's the same on their next phone
+    match /prefs/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['lang']) && request.resource.data.lang in ['en', 'mr'];
+    }
+
+    match /trips/{id} {
+      allow read: if signedIn() && me() in resource.data.emails;
+      allow create: if signedIn() && goodTrip(request.resource.data)
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.emails == [me()] && request.resource.data.people.size() == 1
+        && says(entry(id, request.resource.data.log), 'add', 'trip', id)
+        && entry(id, request.resource.data.log).now == details(request.resource.data);
+      allow update: if signedIn() && me() in resource.data.emails
+        && (cleared(resource.data, request.resource.data)
+          || (!('closing' in resource.data) && changedTrip(resource.data, request.resource.data, entry(id, request.resource.data.log))));
+      allow delete: if false; // its name and log stay, so it is always known who deleted it
+
+      function changedTrip(was, t, l) {
+        return 'gone' in was ? broughtBack(was, t, l) || clearedForGood(was, t, l)
+          : newDetails(was, t, l) || onePerson(was, t, l) || putAway(was, t, l);
+      }
+      function putAway(was, t, l) {
+        return t.diff(was).affectedKeys() == ['gone', 'log'].toSet() && t.gone == { 'by': request.auth.uid, 'name': l.name, 'at': request.time }
+          && says(l, 'delete', 'trip', id) && l.was == details(was) && l.now == null;
+      }
+      function broughtBack(was, t, l) {
+        return t.diff(was).affectedKeys() == ['gone', 'log'].toSet() && !('gone' in t)
+          && says(l, 'back', 'trip', id) && l.was == null && l.now == details(t);
+      }
+      function clearedForGood(was, t, l) {
+        return request.time > was.gone.at + duration.value(30, 'd')
+          && t.diff(was).affectedKeys() == ['closing', 'log'].toSet() && t.closing == true
+          && says(l, 'purge', 'trip', id) && l.was == details(was) && l.now == null;
+      }
+      function cleared(was, t) { return 'closing' in was && t.diff(was).affectedKeys() == ['cleared'].toSet() && t.cleared == true; }
+
+      function newDetails(was, t, l) {
+        return goodTrip(t)
+          && t.diff(was).affectedKeys().hasOnly(['name', 'place', 'start', 'end', 'main', 'other', 'rate', 'budget', 'log'])
+          && says(l, 'edit', 'trip', id) && l.was == details(was) && l.now == details(t);
+      }
+      // people change one at a time, and the list of emails that can open the trip follows them exactly
+      function onePerson(was, t, l) {
+        return goodTrip(t)
+          && t.diff(was).affectedKeys().hasOnly(['people', 'emails', 'log'])
+          && t.people.diff(was.people).affectedKeys() == [l.ref].toSet()
+          && l.was == was.people.get(l.ref, null) && l.now == t.people.get(l.ref, null)
+          && (l.now == null || goodPerson(l.now))
+          && (mail(l.now) == '' || mail(l.now) == mail(l.was) || !(mail(l.now) in was.emails))
+          && t.emails.toSet() == was.emails.toSet().difference([mail(l.was)].toSet()).union([mail(l.now)].toSet()).difference([''].toSet())
+          && personStep(l);
+      }
+      // whoever makes the change has to be on the trip after it too (see goodEntry), so nobody can lock everyone out
+      function personStep(l) {
+        return (says(l, 'add', 'people', l.ref) && l.was == null)
+          || (says(l, 'edit', 'people', l.ref) && l.was != null && l.now != null)
+          || (says(l, 'delete', 'people', l.ref) && l.was != null && mail(l.now) == '');
+      }
+
+      // saved together with an entry that tells the truth about it
+      function added(coll, oid, l) { return says(l, 'add', coll, oid) && l.was == null && same(request.resource.data, l.now); }
+      function changed(coll, oid, l) { return says(l, 'edit', coll, oid) && same(resource.data, l.was) && same(request.resource.data, l.now); }
+      // a deleted thing can't point at its entry any more, so the entry's name follows from the last one
+      function gone(coll, oid) { return entry(id, 'x_' + resource.data.get('log', oid)); }
+      function removed(coll, oid, l) { return says(l, 'delete', coll, oid) && same(resource.data, l.was) && l.now == null; }
+      function mine() { return request.resource.data.by == request.auth.uid; }
+      function kept() { return request.resource.data.by == resource.data.by && request.resource.data.at == resource.data.at; }
+      // one person adding or removing only themselves
+      function ownTap(fields) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields.concat(['last']))
+          && trip(id).people[request.resource.data.last].email == me();
+      }
+      function onlyMe(f) {
+        let a = request.resource.data.get(f, []).toSet();
+        let b = resource.data.get(f, []).toSet();
+        return a.difference(b).union(b.difference(a)).hasOnly([request.resource.data.last]);
+      }
+
+      match /plans/{pid} {
+        function goodPlan(p) {
+          return p.keys().hasOnly(['title', 'day', 'time', 'place', 'cat', 'link', 'price', 'note', 'votes', 'nos', 'done', 'by', 'at', 'last', 'log'])
+            && p.title is string && p.title.size() > 0 && p.title.size() <= 120
+            && p.get('note', '').size() <= 2000 && p.get('link', '').size() <= 1500 && p.get('place', '').size() <= 200;
+        }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && goodPlan(request.resource.data)
+          && request.resource.data.get('votes', []).toSet().hasOnly([entry(id, request.resource.data.log).pid]) && request.resource.data.get('nos', []).size() == 0
+          && added('plans', pid, entry(id, request.resource.data.log));
+        allow update: if open(id) && (
+          (ownTap(['votes', 'nos']) && onlyMe('votes') && onlyMe('nos'))
+          || (kept() && goodPlan(request.resource.data)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['votes', 'nos', 'last'])
+            && changed('plans', pid, entry(id, request.resource.data.log))));
+        allow delete: if clearing(id) || (open(id) && removed('plans', pid, gone('plans', pid)));
+      }
+      match /costs/{cid} {
+        function goodCost(c) {
+          return c.keys().hasOnly(['kind', 'title', 'amount', 'cur', 'rate', 'cat', 'day', 'paidBy', 'to', 'among', 'parts', 'bills', 'by', 'at', 'log'])
+            && (!('bills' in c) || (c.kind == 'cost' && c.bills is map && c.bills.size() >= 1 && c.bills.size() <= 3))
+            && c.kind in ['cost', 'payment'] && c.title is string && c.title.size() <= 120
+            && c.amount is number && c.amount > 0 && c.rate is number && c.rate > 0;
+        }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && goodCost(request.resource.data) && added('costs', cid, entry(id, request.resource.data.log));
+        allow update: if open(id) && kept() && goodCost(request.resource.data) && request.resource.data.kind == resource.data.kind
+          && changed('costs', cid, entry(id, request.resource.data.log));
+        allow delete: if clearing(id) || (open(id) && removed('costs', cid, gone('costs', cid)));
+      }
+      match /items/{iid} { // the shared lists: who brings what, and what's still to do
+        function goodItem(p) {
+          return p.keys().hasOnly(['title', 'list', 'who', 'done', 'by', 'at', 'log'])
+            && p.title is string && p.title.size() > 0 && p.title.size() <= 120
+            && p.list in ['pack', 'baby', 'do'] && p.done is bool
+            && p.who is string && (p.who == '' || p.who in trip(id).people || (resource != null && p.who == resource.data.who));
+        }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && goodItem(request.resource.data) && added('items', iid, entry(id, request.resource.data.log));
+        allow update: if open(id) && kept() && goodItem(request.resource.data) && changed('items', iid, entry(id, request.resource.data.log));
+        allow delete: if clearing(id) || (open(id) && removed('items', iid, gone('items', iid)));
+      }
+      match /bookings/{bid} {
+        function goodBooking(b) {
+          return b.keys().hasOnly(['kind', 'title', 'day', 'time', 'day2', 'time2', 'place', 'code', 'phone', 'link', 'note', 'files', 'by', 'at', 'log'])
+            && b.kind in ['flight', 'train', 'bus', 'stay', 'car', 'ticket'] && b.title is string && b.title.size() > 0 && b.title.size() <= 120
+            && b.day is string && b.day.size() <= 10 && b.get('code', '').size() <= 60 && b.get('note', '').size() <= 1000
+            && b.get('link', '').size() <= 1500 && b.get('place', '').size() <= 200 && b.get('phone', '').size() <= 40
+            && b.files is map && b.files.size() <= 6;
+        }
+        function card(b) { return { 'kind': b.kind, 'title': b.title, 'day': b.day }; }
+        // the entry names every part that changed, and no other
+        function tells(l) {
+          return says(l, 'edit', 'bookings', bid) && l.was == card(resource.data)
+            && l.now == { 'kind': request.resource.data.kind, 'title': request.resource.data.title, 'day': request.resource.data.day, 'touched': l.now.touched }
+            && l.now.touched.toSet() == request.resource.data.diff(resource.data).affectedKeys().difference(['log'].toSet());
+        }
+        function binnedBooking(l) { return says(l, 'delete', 'bookings', bid) && l.was == card(resource.data) && l.now == null; }
+        function addedBooking(l) { return says(l, 'add', 'bookings', bid) && l.was == null && l.now == card(request.resource.data); }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && goodBooking(request.resource.data) && addedBooking(entry(id, request.resource.data.log));
+        allow update: if open(id) && kept() && goodBooking(request.resource.data) && tells(entry(id, request.resource.data.log));
+        allow delete: if clearing(id) || (open(id) && binnedBooking(gone('bookings', bid)));
+      }
+      match /files/{piece} { // one piece of a ticket, which belongs to a booking, or of a bill photo, which belongs to a cost
+        function home(f) { return 'cost' in f ? /databases/$(db)/documents/trips/$(id)/costs/$(f.cost) : /databases/$(db)/documents/trips/$(id)/bookings/$(f.booking); }
+        function holds(f, o) { return f.fid in ('cost' in f ? o.get('bills', {}) : o.files); }
+        function goodPiece(f) {
+          return (f.keys().hasOnly(['data', 'by', 'booking', 'fid']) && f.booking is string || f.keys().hasOnly(['data', 'by', 'cost', 'fid']) && f.cost is string)
+            && f.data is bytes && f.data.size() <= 950000 && f.fid is string;
+        }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && goodPiece(request.resource.data)
+          && piece.matches(request.resource.data.fid + '_[0-9]')
+          && holds(request.resource.data, getAfter(home(request.resource.data)).data)
+          // only together with the save that adds it to its booking or cost
+          && (!exists(home(request.resource.data)) || !holds(request.resource.data, get(home(request.resource.data)).data));
+        // a phone that lost its signal may send the same piece twice: the same again is fine, a changed one is not
+        allow update: if open(id) && resource.data.by == request.auth.uid && request.resource.data == resource.data;
+        allow delete: if clearing(id) || (open(id) && (!existsAfter(home(resource.data)) || !holds(resource.data, getAfter(home(resource.data)).data)));
+      }
+      match /posts/{sid} {
+        // the log says that a photo or thought came or went, but doesn't keep its words
+        function brief(p) { return { 'type': p.type, 'pid': p.pid, 'at': p.at }; }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine()
+          && request.resource.data.keys().hasOnly(['type', 'text', 'thumb', 'mission', 'pid', 'name', 'hearts', 'by', 'at', 'log'])
+          && request.resource.data.text is string && request.resource.data.text.size() <= 4000
+          && request.resource.data.hearts == []
+          && (request.resource.data.type == 'thought' ? !('thumb' in request.resource.data)
+            : request.resource.data.type == 'photo' && request.resource.data.thumb.size() < 90000
+              && existsAfter(/databases/$(db)/documents/trips/$(id)/photos/$(sid)))
+          && postedAs(entry(id, request.resource.data.log));
+        function postedAs(l) {
+          return says(l, 'add', 'posts', sid) && l.was == null && l.now == brief(request.resource.data)
+            && l.pid == request.resource.data.pid && l.name == request.resource.data.name;
+        }
+        allow update: if open(id) && ownTap(['hearts']) && onlyMe('hearts');
+        allow delete: if clearing(id) || (open(id) && binned(gone('posts', sid)));
+        function binned(l) { return says(l, 'delete', 'posts', sid) && l.was == brief(resource.data) && l.now == null; }
+      }
+      match /photos/{sid} { // the big copy of a photo: it comes and goes with its post
+        function post() { return /databases/$(db)/documents/trips/$(id)/posts/$(sid); }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && request.resource.data.keys().hasOnly(['data', 'by'])
+          && request.resource.data.data is bytes && request.resource.data.data.size() < 950000
+          && getAfter(post()).data.by == request.auth.uid;
+        // a phone that lost its signal may send the same photo twice: the same again is fine, a changed one is not
+        allow update: if open(id) && resource.data.by == request.auth.uid && request.resource.data == resource.data;
+        allow delete: if clearing(id) || (open(id) && !existsAfter(post()));
+      }
+      match /chat/{cid} { // the group's own chat
+        function writer() { return trip(id).people[request.resource.data.pid]; }
+        allow read: if onTrip(id);
+        allow create: if open(id) && mine() && request.resource.data.keys().hasOnly(['text', 'pid', 'name', 'by', 'at'])
+          && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+          && request.resource.data.at == request.time && writer().email == me() && writer().name == request.resource.data.name;
+        allow update: if false;
+        allow delete: if clearing(id) || (open(id) && unsaid(gone('chat', cid)));
+        function unsaid(l) { return says(l, 'delete', 'chat', cid) && l.was == { 'pid': resource.data.pid, 'at': resource.data.at } && l.now == null; }
+      }
+      match /log/{lid} {
+        allow read: if onTrip(id);
+        allow create: if signedIn() && goodEntry(request.resource.data) && real(request.resource.data);
+        allow update: if false;
+        allow delete: if false;
+        function goodEntry(l) {
+          return l.keys().hasOnly(['by', 'email', 'pid', 'name', 'at', 'act', 'coll', 'ref', 'was', 'now'])
+            && l.by == request.auth.uid && l.email == me() && l.at == request.time
+            && l.act in ['add', 'edit', 'delete', 'back', 'purge']
+            && (l.act == 'purge' || !('closing' in tripAfter(id))) && me() in tripAfter(id).emails
+            && tripAfter(id).people[l.pid].email == me() && tripAfter(id).people[l.pid].name == l.name;
+        }
+        // there is no entry without its change
+        function real(l) {
+          return l.coll in ['trip', 'people'] ? tripAfter(id).log == lid
+            : l.coll in ['plans', 'costs', 'posts', 'items', 'bookings', 'chat'] && (l.act == 'delete'
+              ? !existsAfter(thing(l)) && lid == 'x_' + get(thing(l)).data.get('log', l.ref)
+              : getAfter(thing(l)).data.log == lid);
+        }
+        function thing(l) { return /databases/$(db)/documents/trips/$(id)/$(l.coll)/$(l.ref); }
+      }
+    }
+  }
+}

@@ -1,0 +1,3 @@
+firebase-app.js, firebase-auth.js and firebase-firestore.js are Google's Firebase JavaScript SDK, version 13.5.1,
+from the npm package "firebase". Copyright Google LLC, Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Only the import paths between the files were changed, so the app loads them from its own address.

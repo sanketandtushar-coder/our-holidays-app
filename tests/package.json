@@ -1,0 +1,2 @@
+{ "private": true, "type": "module", "scripts": { "test": "node --test sums.test.mjs tryout.test.mjs" },
+  "devDependencies": { "jsdom": "*", "fake-indexeddb": "*", "firebase": "13.5.1", "firebase-tools": "16.0.1" } }
